@@ -31,6 +31,7 @@ import DashboardRoute from "./routes/DashboardRoute.js";
 import AuditLogRoute from "./routes/AuditLogRoute.js";
 import GuidebookRoute from "./routes/GuidebookRoute.js";
 import GuidebookSectionRoute from "./routes/GuidebookSectionRoute.js";
+import AiChatbotRoute from "./routes/AiChatbotRoute.js";
 
 import db from "./config/Database.js";
 import UnitKerjas from "./models/UnitKerjaModel.js";
@@ -100,6 +101,7 @@ app.use(UnitKerjaRoute);
 app.use(DashboardRoute);
 app.use(GuidebookRoute);
 app.use(GuidebookSectionRoute);
+app.use(AiChatbotRoute);
 
 // 404 Handler
 app.use((req, res) => {
