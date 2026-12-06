@@ -136,7 +136,7 @@ export const summarizeGuidebook = async (req, res) => {
     }
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.8-flash",
       contents: `Buatkan rangkuman yang padat, jelas, dan mudah dipahami dalam bentuk poin-poin utama dari guidebook berikut:\n\n${contextData}`,
       config: {
         systemInstruction:
