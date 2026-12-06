@@ -4,6 +4,7 @@ import Pengajuans from "../models/PengajuanModel.js";
 import bcrypt from 'bcryptjs';
 import jwt from "jsonwebtoken";
 import { Op } from "sequelize"; // <-- Tambahkan Op untuk pengecekan email saat update
+import { verifyGoogleRecaptcha } from "../services/googleRecaptcha.js";
 
 const accountRoles = new Set(["operator", "pimpinan_unit", "tim_sakip", "spi", "kpa", "superadmin"]);
 const requiresUnit = role => role === "operator" || role === "pimpinan_unit";
@@ -233,47 +234,152 @@ export const deleteOperator = async (req, res) => {
     }
 };
 
+const loginOperator = async (req, res) => {
+    const { email, password } = req.body;
+
+    const operator = await Operators.findOne({ where: { email } });
+    if (!operator) {
+        return res.status(404).json({ msg: "Akun dengan email tersebut tidak ditemukan!" });
+    }
+
+    const match = await bcrypt.compare(password, operator.password);
+    if (!match) {
+        return res.status(400).json({ msg: "Kata sandi salah!" });
+    }
+
+    req.session.operatorId = operator.id;
+
+    const accessToken = jwt.sign(
+        {
+            id: operator.id,
+            email: operator.email,
+            role: operator.role,
+            kode_unit_kerja: operator.kode_unit_kerja
+        },
+        process.env.ACCESS_TOKEN_SECRET,
+        { expiresIn: '1d' }
+    );
+
+    return res.status(200).json({
+        msg: "Login Berhasil",
+        accessToken,
+        data: {
+            id: operator.id,
+            nama_operator: operator.nama_operator,
+            email: operator.email,
+            role: operator.role,
+            kode_unit_kerja: operator.kode_unit_kerja
+        }
+    });
+};
+
 // 6. Login Operator
 export const Login = async (req, res) => {
     try {
-        const { email, password } = req.body;
-        
-        const operator = await Operators.findOne({ where: { email } });
-        if (!operator) {
-            return res.status(404).json({ msg: "Akun dengan email tersebut tidak ditemukan!" });
-        }
-
-        const match = await bcrypt.compare(password, operator.password);
-        if (!match) {
-            return res.status(400).json({ msg: "Kata sandi salah!" });
-        }
-
-        req.session.operatorId = operator.id;
-
-        const accessToken = jwt.sign(
-            { 
-                id: operator.id, 
-                email: operator.email, 
-                role: operator.role, 
-                kode_unit_kerja: operator.kode_unit_kerja 
-            }, 
-            process.env.ACCESS_TOKEN_SECRET, 
-            { expiresIn: '1d' }
-        );
-
-        res.status(200).json({
-            msg: "Login Berhasil",
-            accessToken,
-            data: {
-                id: operator.id,
-                nama_operator: operator.nama_operator,
-                email: operator.email,
-                role: operator.role,
-                kode_unit_kerja: operator.kode_unit_kerja
-            }
-        });
+        return await loginOperator(req, res);
     } catch (error) {
-        res.status(500).json({ msg: error.message });
+        return res.status(500).json({ msg: error.message });
+    }
+};
+
+export const MobileCaptchaPage = (req, res) => {
+    const siteKey = process.env.GOOGLE_RECAPTCHA_SITE_KEY;
+    if (!siteKey || !/^[A-Za-z0-9_-]+$/.test(siteKey)) {
+        return res.status(503).type("html").send(
+            "<!doctype html><html lang=\"id\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><body>CAPTCHA belum dikonfigurasi pada server.</body></html>"
+        );
+    }
+
+    return res.type("html").send(`<!doctype html>
+<html lang="id">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: sans-serif; }
+  </style>
+  <script>
+    function sendCaptchaMessage(type, token) {
+      var message = type === "token" ? token : type;
+      if (window.CaptchaToken) {
+        CaptchaToken.postMessage(message);
+      }
+      if (window.parent !== window) {
+        var webMessage = type === "token" ? "recaptcha:token:" + token : "recaptcha:" + type;
+        window.parent.postMessage(webMessage, "*");
+      }
+    }
+    function onRecaptchaLoaded() {
+      grecaptcha.render("captcha-widget", {
+        sitekey: "${siteKey}",
+        size: "compact",
+        callback: function(token) { sendCaptchaMessage("token", token); },
+        "expired-callback": function() { sendCaptchaMessage("expired"); },
+        "error-callback": function() { sendCaptchaMessage("error"); }
+      });
+      sendCaptchaMessage("ready");
+    }
+  </script>
+  <script src="https://www.google.com/recaptcha/api.js?onload=onRecaptchaLoaded&render=explicit" async defer></script>
+</head>
+<body><div id="captcha-widget"></div></body>
+</html>`);
+};
+
+export const MobileLogin = async (req, res) => {
+    const captchaToken = req.body?.captchaToken;
+    if (typeof captchaToken !== "string" || captchaToken.trim() === "") {
+        return res.status(400).json({ msg: "Verifikasi CAPTCHA diperlukan." });
+    }
+
+    const secretKey = process.env.GOOGLE_RECAPTCHA_SECRET_KEY;
+    if (!secretKey) {
+        return res.status(503).json({ msg: "CAPTCHA belum dikonfigurasi pada server." });
+    }
+
+    try {
+        const verification = await verifyGoogleRecaptcha(captchaToken, secretKey);
+        if (!verification.success) {
+            console.warn("Google reCAPTCHA rejected token:", verification.errorCodes);
+
+            if (
+                verification.errorCodes.includes("invalid-input-secret") ||
+                verification.errorCodes.includes("missing-input-secret")
+            ) {
+                return res.status(503).json({
+                    msg: "Secret key CAPTCHA tidak valid. Periksa konfigurasi GOOGLE_RECAPTCHA_SECRET_KEY.",
+                });
+            }
+
+            if (
+                verification.errorCodes.includes("timeout-or-duplicate")
+            ) {
+                return res.status(400).json({
+                    msg: "CAPTCHA kedaluwarsa atau sudah digunakan. Muat ulang CAPTCHA lalu coba lagi.",
+                });
+            }
+
+            if (
+                verification.errorCodes.includes("invalid-input-response") ||
+                verification.errorCodes.includes("missing-input-response")
+            ) {
+                return res.status(400).json({
+                    msg: "Google menolak token CAPTCHA. Pastikan site key dan secret key berasal dari konfigurasi reCAPTCHA yang sama, lalu muat ulang CAPTCHA.",
+                });
+            }
+
+            return res.status(400).json({
+                msg: "Verifikasi CAPTCHA gagal. Coba muat ulang CAPTCHA.",
+            });
+        }
+    } catch (error) {
+        console.error("Google reCAPTCHA verification failed:", error);
+        return res.status(502).json({ msg: "Layanan CAPTCHA tidak dapat dihubungi." });
+    }
+
+    try {
+        return await loginOperator(req, res);
+    } catch (error) {
+        return res.status(500).json({ msg: error.message });
     }
 };
 

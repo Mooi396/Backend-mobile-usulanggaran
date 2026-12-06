@@ -6,6 +6,8 @@ import {
     updateOperator,
     deleteOperator,
     Login,
+    MobileCaptchaPage,
+    MobileLogin,
     Me,
     Logout,
 } from "../controllers/Operator.js"; // Sesuaikan path file controllernya
@@ -15,6 +17,8 @@ const router = express.Router();
 
 // --- ROUTE AUTENTIKASI ---
 router.post("/login", Login);
+router.get("/mobile-captcha", MobileCaptchaPage);
+router.post("/mobile-login", MobileLogin);
 router.get("/me", verifyUser, Me);
 router.delete("/logout", verifyUser, Logout);
 
