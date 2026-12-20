@@ -283,6 +283,7 @@ export const Login = async (req, res) => {
 };
 
 export const MobileCaptchaPage = (req, res) => {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     const siteKey = process.env.GOOGLE_RECAPTCHA_SITE_KEY;
     if (!siteKey || !/^[A-Za-z0-9_-]+$/.test(siteKey)) {
         return res.status(503).type("html").send(

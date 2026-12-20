@@ -23,6 +23,11 @@ test("halaman CAPTCHA menampilkan widget Google v2 untuk site key server", () =>
     const previousSiteKey = process.env.GOOGLE_RECAPTCHA_SITE_KEY;
     process.env.GOOGLE_RECAPTCHA_SITE_KEY = "test-site-key";
     const response = {
+        headers: {},
+        set(name, value) {
+            this.headers[name] = value;
+            return this;
+        },
         body: null,
         type() {
             return this;
@@ -43,6 +48,10 @@ test("halaman CAPTCHA menampilkan widget Google v2 untuk site key server", () =>
         }
     }
 
+    assert.equal(
+        response.headers["Cache-Control"],
+        "no-store, no-cache, must-revalidate, proxy-revalidate"
+    );
     assert.match(response.body, /google\.com\/recaptcha\/api\.js/);
     assert.match(response.body, /sitekey: "test-site-key"/);
     assert.match(response.body, /size: "compact"/);
